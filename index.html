@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>浙江杭州 · 8卡 GPU 自建 vs 弹性租卡交互式财务决策看板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0B0E14',
+            card: '#131822',
+            surface: '#1A2130',
+            borderc: '#252F42',
+            txt: '#F1F5F9',
+            muted: '#94A3B8',
+            accent: '#3B82F6',
+            gain: '#10B981',
+            warn: '#F59E0B',
+            loss: '#EF4444'
+          },
+          fontFamily: {
+            sans: ['"Inter"', '"PingFang SC"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', '"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      background-color: #0B0E14;
+      color: #F1F5F9;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .num {
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom dark range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #1A2130;
+      border-radius: 999px;
+      border: 1px solid #252F42;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #3B82F6;
+      border: 2px solid #F1F5F9;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #60A5FA;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #3B82F6;
+      border: 2px solid #F1F5F9;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+    }
+    input[type="range"]:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .gpu-card {
+      transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+    }
+    .gpu-card:hover {
+      border-color: #3B82F6;
+      transform: translateY(-2px);
+    }
+    .gpu-card-active {
+      border-color: #3B82F6 !important;
+      background-color: rgba(59, 130, 246, 0.10) !important;
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45), 0 8px 24px -10px rgba(59, 130, 246, 0.45);
+    }
+    .scrollbar-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: #0B0E14; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #252F42; border-radius: 999px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #3B82F6; }
+  </style>
+</head>
+<body class="min-h-screen bg-bg text-txt font-sans selection:bg-accent/30">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 border-b border-borderc bg-bg/90 backdrop-blur-md">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-accent/15 border border-accent/30 flex items-center justify-center shrink-0">
+          <i data-lucide="cpu" class="w-5 h-5 text-accent"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-txt truncate">8卡 GPU 自建 vs 弹性租卡 · 财务决策看板</h1>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-blue-300 border border-accent/30">
+              <i data-lucide="map-pin" class="w-3 h-3"></i>浙江杭州 · 2026.12 核实版
+            </span>
+          </div>
+          <p class="text-xs text-muted truncate">中转 API 聚合 + 垂类自有算力双引擎 · 48个月滚动现金流与硬件性价比实时仿真</p>
+        </div>
+      </div>
+
+      <div class="flex items-center flex-wrap gap-2">
+        <!-- Scenario Presets -->
+        <div class="inline-flex items-center p-1 rounded-lg bg-surface border border-borderc">
+          <button id="btn-pessimistic" onclick="applyScenario('pessimistic')" class="px-3 py-1.5 text-xs font-medium rounded-md transition text-muted hover:text-txt">悲观档</button>
+          <button id="btn-base" onclick="applyScenario('base')" class="px-3 py-1.5 text-xs font-medium rounded-md transition bg-accent text-white shadow">基准档</button>
+          <button id="btn-optimistic" onclick="applyScenario('optimistic')" class="px-3 py-1.5 text-xs font-medium rounded-md transition text-muted hover:text-txt">乐观档</button>
+        </div>
+
+        <!-- FX Toggle -->
+        <button id="btn-fx-toggle" onclick="toggleFxRate()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface hover:bg-borderc/80 border border-borderc text-amber-300 transition">
+          <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+          <span id="fx-toggle-label">切换实时汇率 6.71</span>
+        </button>
+
+        <!-- Reset Button -->
+        <button onclick="resetToBaseline()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface hover:bg-borderc/80 border border-borderc text-muted hover:text-txt transition">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>重置基准</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Section 1: Collapsible Dec 2026 Audit Bar -->
+    <section class="rounded-xl bg-card border border-borderc overflow-hidden">
+      <button onclick="toggleAuditBar()" class="w-full px-4 py-3 flex items-center justify-between gap-3 bg-surface/60 hover:bg-surface transition text-left">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-warn/15 text-warn shrink-0">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+          </span>
+          <span class="text-xs sm:text-sm font-semibold text-txt">2026 年 12 月数据核实与杭州落地审查批注</span>
+          <span class="hidden sm:inline-block text-xs text-muted">（汇率口径、4090停产价差、小规模免税政策、高密机柜与 OCR 吞吐核验）</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs text-muted shrink-0">
+          <span id="audit-toggle-text">收起</span>
+          <i id="audit-chevron" data-lucide="chevron-up" class="w-4 h-4 transition-transform"></i>
+        </div>
+      </button>
+
+      <div id="audit-content" class="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 border-t border-borderc">
+        <div class="p-3 rounded-lg bg-surface/70 border border-borderc">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-amber-300 flex items-center gap-1.5"><i data-lucide="dollar-sign" class="w-3.5 h-3.5"></i>汇率口径核对</span>
+            <span class="num text-[11px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">6.706 vs 7.25</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">
+            原模型汇率 <span class="num text-txt">7.25</span>；2026-12-22 实时汇率约 <span class="num text-txt">6.706</span>（低 7.5%）。按实时汇率重算，4090 基准整机从 <span class="num text-txt">¥227,289</span> 降至约 <span class="num text-txt">¥210,235</span>，但仍不改“弹性租卡优于 M1 直买”结论。
+          </p>
+        </div>
+
+        <div class="p-3 rounded-lg bg-surface/70 border border-borderc">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-blue-300 flex items-center gap-1.5"><i data-lucide="tag" class="w-3.5 h-3.5"></i>停产时间与渠道价</span>
+            <span class="num text-[11px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300">¥19,800 含税</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">
+            RTX 4090 实际已于 <span class="text-txt font-medium">2024 年 9–10 月</span>停产（非 2026.10）。深圳全新三年保含税 24G 涡轮参考价约 <span class="num text-txt">¥19,800</span>，原基准 <span class="num text-txt">¥21,743–¥24,643</span> 属保守高位口径。
+          </p>
+        </div>
+
+        <div class="p-3 rounded-lg bg-surface/70 border border-borderc">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-emerald-300 flex items-center gap-1.5"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>税务与云租已核实</span>
+            <span class="num text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">延续至 2027.12</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">
+            小规模纳税人月销 ≤<span class="num text-txt">10万</span>免增值税、3%减按<span class="num text-txt">1%</span>延续至 <span class="num text-txt">2027-12-31</span>（若给杭州B端开专票则该部分按1%计税）。AutoDL：4090D <span class="num text-txt">¥1.88/h</span>、3090 <span class="num text-txt">¥1.20/h</span>、5090 <span class="num text-txt">¥2.93/h</span>。
+          </p>
+        </div>
+
+        <div class="p-3 rounded-lg bg-surface/70 border border-borderc">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-rose-300 flex items-center gap-1.5"><i data-lucide="zap" class="w-3.5 h-3.5"></i>杭州高密功耗与吞吐</span>
+            <span class="num text-[11px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">4.2–5.0 kW</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">
+            8×4090 满载 <span class="num text-txt">4.2–5.0kW</span>，杭州标准机柜若升级高密，托管费可由 <span class="num text-txt">¥3,750</span> 升至 <span class="num text-txt">¥5,000–¥7,500/月</span>（亦可评估苏嘉湖低延迟节点）。PaddleOCR-VL 实测约 <span class="num text-txt">1.22页/秒</span>，30%利用率日产能 >3.1万页。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: 5 GPU Hardware Preset Cards -->
+    <section class="space-y-2.5">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4 text-accent"></i>
+          <h2 class="text-sm font-semibold text-txt">5 款 8 卡 GPU 硬件性价比预设方案</h2>
+          <span class="text-xs text-muted">点击卡片自动联动单卡价、云卡对标时租、维保备金与自有卡算力系数</span>
+        </div>
+        <span id="active-gpu-badge" class="text-xs px-2.5 py-1 rounded-md bg-accent/15 text-blue-300 border border-accent/30 font-medium">当前选中：RTX 4090 24G 涡轮（原基准）</span>
+      </div>
+      <div id="gpu-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
+    </section>
+
+    <!-- Section 3: Top 4 Real-Time KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <!-- KPI 1: CapEx -->
+      <div class="rounded-xl bg-card border border-borderc p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-muted">8 卡整机一次性 CapEx</span>
+          <span class="p-1.5 rounded-lg bg-accent/15 text-accent"><i data-lucide="server" class="w-4 h-4"></i></span>
+        </div>
+        <div class="my-2">
+          <div id="kpi-capex" class="num text-2xl sm:text-[26px] font-bold text-txt tracking-tight">¥227,289</div>
+          <div id="kpi-capex-sub" class="text-xs text-muted mt-1 num">全口径月成本 ¥15,952 vs 云租 ¥12,329</div>
+        </div>
+        <div class="pt-2 border-t border-borderc/80 flex items-center justify-between text-[11px]">
+          <span class="text-muted">单卡折算 / 每GB显存</span>
+          <span id="kpi-capex-meta" class="num text-slate-300">¥23,193 · ¥1,184/GB</span>
+        </div>
+      </div>
+
+      <!-- KPI 2: Steady GMV + 100k VAT Cliff -->
+      <div class="rounded-xl bg-card border border-borderc p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-muted">稳态月总流水 GMV</span>
+          <span id="kpi-vat-badge" class="num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gain/15 text-gain border border-gain/30">免征增值税 (¥0)</span>
+        </div>
+        <div class="my-2">
+          <div id="kpi-gmv" class="num text-2xl sm:text-[26px] font-bold text-txt tracking-tight">¥72,065</div>
+          <div class="mt-2">
+            <div class="flex items-center justify-between text-[11px] mb-1">
+              <span class="text-muted">¥10万免税悬崖警戒线</span>
+              <span id="kpi-cliff-pct" class="num text-slate-300">72.1%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-surface overflow-hidden border border-borderc/70">
+              <div id="kpi-cliff-bar" class="h-full rounded-full bg-gain transition-all duration-300" style="width: 72.1%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-borderc/80 flex items-center justify-between text-[11px]">
+          <span class="text-muted">月净边际贡献</span>
+          <span id="kpi-contrib" class="num text-emerald-400 font-semibold">¥21,352</span>
+        </div>
+      </div>
+
+      <!-- KPI 3: Strategy A Payback -->
+      <div class="rounded-xl bg-card border border-borderc p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-muted">策略 A (M1直买) 现金回本</span>
+          <span class="p-1.5 rounded-lg bg-warn/15 text-warn"><i data-lucide="clock" class="w-4 h-4"></i></span>
+        </div>
+        <div class="my-2">
+          <div id="kpi-payback-a" class="num text-2xl sm:text-[26px] font-bold text-warn tracking-tight">19.3 个月</div>
+          <div id="kpi-peak-a" class="text-xs text-muted mt-1 num">峰值启动资金需求：¥229,575</div>
+        </div>
+        <div class="pt-2 border-t border-borderc/80 flex items-center justify-between text-[11px]">
+          <span class="text-muted">自建稳态现金流 / 净利</span>
+          <span id="kpi-self-cf" class="num text-slate-300">¥14,871 / ¥5,401</span>
+        </div>
+      </div>
+
+      <!-- KPI 4: Strategy C Year-1 Cash & Crossover -->
+      <div class="rounded-xl bg-card border border-borderc p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-muted">策略 C (弹性租卡) 首年沉淀</span>
+          <span class="p-1.5 rounded-lg bg-gain/15 text-gain"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+        </div>
+        <div class="my-2">
+          <div id="kpi-m12-c" class="num text-2xl sm:text-[26px] font-bold text-gain tracking-tight">+¥80,981</div>
+          <div id="kpi-crossover" class="text-xs text-muted mt-1 num">策略 A 反超策略 C 时点：第 45 个月</div>
+        </div>
+        <div class="pt-2 border-t border-borderc/80 flex items-center justify-between text-[11px]">
+          <span class="text-muted">8卡云租稳态月现金流</span>
+          <span id="kpi-cloud-cf" class="num text-emerald-400 font-semibold">¥9,023 / 月</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Main Interactive Workspace (Left Controls + Right Charts) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Left Control Panel -->
+      <aside class="lg:col-span-4 rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-5">
+        <div class="flex items-center justify-between border-b border-borderc pb-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-accent"></i>
+            <h2 class="text-sm font-semibold text-txt">手动参数调校与经营杠杆</h2>
+          </div>
+          <span id="scenario-tag" class="text-[11px] px-2 py-0.5 rounded bg-surface border border-borderc text-muted">基准档</span>
+        </div>
+
+        <!-- 3 Business Levers -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-semibold text-muted uppercase tracking-wider">三大经营杠杆开关</div>
+
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface/70 border border-borderc hover:border-accent/60 cursor-pointer transition">
+            <input id="lever-no-trial" type="checkbox" onchange="onControlChange()" class="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-txt">① 禁止免费试用走中转 API</div>
+              <div class="text-[11px] text-muted">免费试用全部导流自有卡，中转试用损耗清零（基准立省 <span class="num text-gain">¥3,478/月</span>）</div>
+            </div>
+          </label>
+
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface/70 border border-borderc hover:border-accent/60 cursor-pointer transition">
+            <input id="lever-support" type="checkbox" onchange="onControlChange()" class="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-txt">② M4 起增加外包客服 / 运维</div>
+              <div class="text-[11px] text-muted">第 4 个月起每月增加固定人工支出 <span class="num text-warn">+¥3,500/月</span></div>
+            </div>
+          </label>
+
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface/70 border border-borderc hover:border-accent/60 cursor-pointer transition">
+            <input id="lever-overseas" type="checkbox" onchange="onControlChange()" class="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-txt">③ 切换海外合规模式（美西/新加坡）</div>
+              <div class="text-[11px] text-muted">托管切至 <span class="num text-warn">¥9,000/月</span>、支付费率切 Stripe <span class="num text-warn">4.9%</span>、国内增值税 <span class="num text-gain">¥0</span></div>
+            </div>
+          </label>
+        </div>
+
+        <!-- Depreciation Switch -->
+        <div class="space-y-2">
+          <div class="text-xs font-semibold text-muted uppercase tracking-wider">硬件折旧口径</div>
+          <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-surface border border-borderc">
+            <button id="btn-dep-24" onclick="setDepreciation('24m')" class="py-1.5 px-2 text-xs font-medium rounded-md bg-accent text-white transition">24个月 · 0残值</button>
+            <button id="btn-dep-36" onclick="setDepreciation('36m')" class="py-1.5 px-2 text-xs font-medium rounded-md text-muted hover:text-txt transition">36个月 · 15%残值</button>
+          </div>
+        </div>
+
+        <!-- 8 Manual Sliders -->
+        <div class="space-y-4 pt-1 border-t border-borderc">
+          <div class="text-xs font-semibold text-muted uppercase tracking-wider">8 项核心财务滑块（实时重算）</div>
+
+          <!-- Slider 1: GPU Price RMB -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">1. 单卡采购价 (RMB)</span>
+              <span id="val-gpu-price" class="num font-semibold text-accent">¥23,193</span>
+            </div>
+            <input id="slider-gpu-price" type="range" min="5000" max="40000" step="50" value="23193" oninput="onGpuPriceSlider(this.value)" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>¥5,000</span><span id="hint-gpu-usd">≈ $3,199 @ 7.25</span><span>¥40,000</span></div>
+          </div>
+
+          <!-- Slider 2: FX Rate -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">2. USD/CNY 汇率</span>
+              <span id="val-fx" class="num font-semibold text-amber-300">7.25</span>
+            </div>
+            <input id="slider-fx" type="range" min="6.20" max="7.80" step="0.01" value="7.25" oninput="onFxSlider(this.value)" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>6.20</span><span>实时 6.71 · 原口径 7.25</span><span>7.80</span></div>
+          </div>
+
+          <!-- Slider 3: Overhead % -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">3. 整机外围溢价比例</span>
+              <span id="val-overhead" class="num font-semibold text-txt">22.5%</span>
+            </div>
+            <input id="slider-overhead" type="range" min="10" max="40" step="0.5" value="22.5" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>10%</span><span>机箱/电源/CPU/内存/散热</span><span>40%</span></div>
+          </div>
+
+          <!-- Slider 4: Cloud Hourly -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">4. 云卡时租价 (单卡/时)</span>
+              <span id="val-cloud-hr" class="num font-semibold text-gain">¥1.88/h</span>
+            </div>
+            <input id="slider-cloud-hr" type="range" min="0.80" max="4.50" step="0.01" value="1.88" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>¥0.80</span><span id="hint-cloud-mo">8卡满月含网 ¥12,329</span><span>¥4.50</span></div>
+          </div>
+
+          <!-- Slider 5: Hangzhou Colocation -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">5. 杭州机房托管月费</span>
+              <span id="val-colo" class="num font-semibold text-txt">¥3,750/月</span>
+            </div>
+            <input id="slider-colo" type="range" min="2000" max="9000" step="50" value="3750" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>¥2,000</span><span id="hint-colo-note">含电费 · 高密约 ¥5k–7.5k</span><span>¥9,000</span></div>
+          </div>
+
+          <!-- Slider 6: Relay Monthly GMV -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">6. 中转 API 稳态月流水</span>
+              <span id="val-relay-gmv" class="num font-semibold text-accent">¥50,000</span>
+            </div>
+            <input id="slider-relay-gmv" type="range" min="0" max="150000" step="1000" value="50000" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>¥0</span><span>上游官方/授权通道</span><span>¥150,000</span></div>
+          </div>
+
+          <!-- Slider 7: Relay Markup -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">7. 中转上游倍率</span>
+              <span class="num font-semibold text-txt"><span id="val-markup">1.15x</span> <span id="val-markup-gp" class="text-gain text-[11px]">(真实毛利 13.0%)</span></span>
+            </div>
+            <input id="slider-markup" type="range" min="1.05" max="1.50" step="0.01" value="1.15" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>1.05x (4.8%)</span><span>1 - 1/倍率</span><span>1.50x (33.3%)</span></div>
+          </div>
+
+          <!-- Slider 8: Own GPU Revenue Scale -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300">8. 自有卡营收缩放系数</span>
+              <span id="val-own-scale" class="num font-semibold text-emerald-400">100%</span>
+            </div>
+            <input id="slider-own-scale" type="range" min="50" max="200" step="1" value="100" oninput="onControlChange()" />
+            <div class="flex justify-between text-[10px] text-muted num"><span>50%</span><span id="hint-own-rev">自有卡合计 ¥22,065/月</span><span>200%</span></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Core Charts & Path Table -->
+      <div class="lg:col-span-8 space-y-5 min-w-0">
+
+        <!-- Main Chart: Rolling Cumulative Cash Flow -->
+        <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-txt flex items-center gap-2">
+                <i data-lucide="line-chart" class="w-4 h-4 text-accent"></i>
+                三条路径滚动累计现金流仿真（含 M1–M6 冷启动爬坡）
+              </h2>
+              <p id="cashflow-subtitle" class="text-xs text-muted mt-0.5">M1–M6 爬坡 20%→90%，弹性租卡按 2→2→4→4→6→6→8 卡阶梯扩容</p>
+            </div>
+            <div class="inline-flex items-center p-1 rounded-lg bg-surface border border-borderc self-start sm:self-auto shrink-0">
+              <button id="btn-horizon-12" onclick="setHorizon(12)" class="px-3 py-1 text-xs font-medium rounded-md transition text-muted hover:text-txt">12个月视图</button>
+              <button id="btn-horizon-48" onclick="setHorizon(48)" class="px-3 py-1 text-xs font-medium rounded-md transition bg-accent text-white">48个月反超视图</button>
+            </div>
+          </div>
+          <div class="relative h-[320px] sm:h-[360px] w-full">
+            <canvas id="chart-cashflow"></canvas>
+          </div>
+        </div>
+
+        <!-- Secondary Charts Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Bottom-Left: Monthly P&L Structure -->
+          <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5">
+            <div class="mb-3">
+              <h3 class="text-sm font-semibold text-txt flex items-center gap-2">
+                <i data-lucide="bar-chart-3" class="w-4 h-4 text-gain"></i>
+                稳态月度毛利 vs 损耗、固定支出与云租现金流
+              </h3>
+              <p class="text-xs text-muted mt-0.5">单位：元/月（红柱为扣减项，蓝/绿为留存现金与净利）</p>
+            </div>
+            <div class="relative h-[280px] w-full">
+              <canvas id="chart-pnl"></canvas>
+            </div>
+          </div>
+
+          <!-- Bottom-Right: 8-Card Production Line Revenue vs Per-Card Yield -->
+          <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5">
+            <div class="mb-3">
+              <h3 class="text-sm font-semibold text-txt flex items-center gap-2">
+                <i data-lucide="layout-grid" class="w-4 h-4 text-warn"></i>
+                8 卡产线总营收 vs 单卡月产出（坪效诊断）
+              </h3>
+              <p class="text-xs text-muted mt-0.5">识别高坪效产线（OCR / Flux）与低坪效占卡产线（32B LoRA）</p>
+            </div>
+            <div class="relative h-[280px] w-full">
+              <canvas id="chart-lines"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dynamic 3-Path Comparison Table + Auto Decision Banner -->
+        <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h3 class="text-sm font-semibold text-txt flex items-center gap-2">
+              <i data-lucide="git-branch" class="w-4 h-4 text-accent"></i>
+              三条落地路径实时财务对比
+            </h3>
+            <span class="text-xs text-muted">所有数值随左侧滑块与杠杆实时联动</span>
+          </div>
+
+          <div class="overflow-x-auto scrollbar-thin">
+            <table class="w-full text-xs text-left border-collapse min-w-[620px]">
+              <thead>
+                <tr class="border-b border-borderc text-muted">
+                  <th class="py-2.5 pr-3 font-medium">落地策略</th>
+                  <th class="py-2.5 px-3 font-medium text-right">峰值启动资金</th>
+                  <th class="py-2.5 px-3 font-medium text-right">M12 末累计现金</th>
+                  <th class="py-2.5 px-3 font-medium text-right">M48 末累计现金</th>
+                  <th class="py-2.5 px-3 font-medium text-right">现金回本周期</th>
+                  <th class="py-2.5 pl-3 font-medium">风险与定位</th>
+                </tr>
+              </thead>
+              <tbody id="path-table-body" class="divide-y divide-borderc/60 num"></tbody>
+            </table>
+          </div>
+
+          <!-- Dynamic Decision Recommendation -->
+          <div id="decision-banner" class="p-3.5 rounded-lg bg-accent/10 border border-accent/30 flex items-start gap-3">
+            <i data-lucide="sparkles" class="w-4 h-4 text-accent shrink-0 mt-0.5"></i>
+            <div id="decision-text" class="text-xs text-slate-200 leading-relaxed"></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Section 5: Bottom Three Deep-Dive Modules -->
+
+    <!-- Module 1: 5-GPU Cost-Performance Matrix Table -->
+    <section class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold text-txt flex items-center gap-2">
+            <i data-lucide="table-2" class="w-4 h-4 text-accent"></i>
+            5 款显卡性价比横向矩阵（按当前业务档位与经营杠杆实时重算）
+          </h2>
+          <p class="text-xs text-muted mt-0.5">点击任意一行即可一键切换当前全页测算所用的显卡硬件配置</p>
+        </div>
+        <span class="text-xs text-muted">提示：每 GB 显存造价 = 8卡整机 CapEx ÷ 总显存</span>
+      </div>
+
+      <div class="overflow-x-auto scrollbar-thin">
+        <table class="w-full text-xs text-left border-collapse min-w-[820px]">
+          <thead>
+            <tr class="border-b border-borderc text-muted">
+              <th class="py-2.5 pr-3 font-medium">显卡方案</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">8卡显存</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">单卡价</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">整机 CapEx</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">每GB造价</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">算力系数</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">自建月现金流</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">云租月现金流</th>
+              <th class="py-2.5 px-2.5 font-medium text-right">M1直买回本</th>
+              <th class="py-2.5 pl-2.5 font-medium text-right">反超云租</th>
+            </tr>
+          </thead>
+          <tbody id="matrix-table-body" class="divide-y divide-borderc/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Module 2: Steady-State Monthly P&L Table -->
+    <section class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold text-txt flex items-center gap-2">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-gain"></i>
+            稳态月度损益表（P&amp;L · 杭州合规口径）
+          </h2>
+          <p class="text-xs text-muted mt-0.5">前三列锁定原基准 4090@7.25 静态参考值，第四列实时映射您当前所有滑块与开关测算结果</p>
+        </div>
+        <span id="pnl-dep-badge" class="text-xs px-2.5 py-1 rounded bg-surface border border-borderc text-muted">当前折旧：24个月直线 (0残值)</span>
+      </div>
+
+      <div class="overflow-x-auto scrollbar-thin">
+        <table class="w-full text-xs text-left border-collapse min-w-[700px]">
+          <thead>
+            <tr class="border-b border-borderc text-muted">
+              <th class="py-2.5 pr-3 font-medium">财务科目（单位：元/月）</th>
+              <th class="py-2.5 px-3 font-medium text-right">悲观档（静态）</th>
+              <th class="py-2.5 px-3 font-medium text-right">基准档（静态）</th>
+              <th class="py-2.5 px-3 font-medium text-right">乐观档（静态）</th>
+              <th class="py-2.5 pl-3 font-semibold text-right text-blue-300 bg-accent/10 rounded-t-lg">当前自定义测算</th>
+            </tr>
+          </thead>
+          <tbody id="pnl-table-body" class="divide-y divide-borderc/50"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Module 3: 3 Strategic Summary Cards -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-2.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-accent/15 text-accent flex items-center justify-center font-bold text-xs">01</span>
+          <h3 class="text-sm font-semibold text-txt">硬件涨价 vs 低价云卡</h3>
+        </div>
+        <p class="text-xs text-muted leading-relaxed">
+          停产溢价后的 8×4090 整机需 <span class="num text-txt">¥21–23万</span>，而国内 AutoDL 4090D 仅 <span class="num text-txt">¥1.88/h</span>。基准档下 M1 直买回本需 <span class="num text-warn">19.3 个月</span>、到 <span class="num text-warn">第 45 个月</span>才反超全程租卡。若必须自建，优先考虑 <span class="text-txt">深圳含税渠道（省¥3.3万）</span>、<span class="text-txt">4090 48G 魔改（显存翻倍）</span> 或 <span class="text-txt">5090 32G（对冲¥2.93/h高云租）</span>。
+        </p>
+      </div>
+
+      <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-2.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-warn/15 text-warn flex items-center justify-center font-bold text-xs">02</span>
+          <h3 class="text-sm font-semibold text-txt">中转倍率误区与试用黑洞</h3>
+        </div>
+        <p class="text-xs text-muted leading-relaxed">
+          中转定价 <span class="num text-txt">1.15x</span> 的真实毛利率是 <span class="num text-txt">1 - 1/1.15 = 13.04%</span>（而非 15%），¥5万流水仅产生 <span class="num text-txt">¥6,522</span> 毛利。若允许新客免费试用走上游中转，<span class="num text-loss">8% 损耗即吞噬 ¥3,478/月</span>（超一半毛利）。仅勾选杠杆①“禁止试用走中转”，回本周期即可从 <span class="num text-txt">19.3 月</span>骤降至 <span class="num text-gain">16.2 月</span>。
+        </p>
+      </div>
+
+      <div class="rounded-xl bg-card border border-borderc p-4 sm:p-5 space-y-2.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-gain/15 text-gain flex items-center justify-center font-bold text-xs">03</span>
+          <h3 class="text-sm font-semibold text-txt">产线重剪与 10 万免税悬崖</h3>
+        </div>
+        <p class="text-xs text-muted leading-relaxed">
+          8 卡内部坪效高度分化：<span class="text-gain font-medium">PaddleOCR-VL（¥6,000/卡）</span>与 <span class="text-gain font-medium">Flux（¥3,600/卡）</span> 显著跑赢 <span class="text-warn">32B LoRA（¥1,995/卡）</span>，杭州电商/设计类客户可优先扩充 OCR 与生图产线。同时紧盯小规模纳税人 <span class="num text-txt">¥10万/月</span>（按季 ¥30万）免税红线，乐观档跨线即触发全额 1% 增值税 <span class="num text-loss">-¥1,046/月</span>。
+        </p>
+      </div>
+    </section>
+
+    <footer class="pt-2 pb-6 border-t border-borderc/70 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted">
+      <div>浙江杭州 · 8卡 GPU 自建 vs 弹性租卡财务决策系统（单文件离线可用 · 数据核实日期 2026-12-22）</div>
+      <div class="num">基准校验：CapEx ¥227,289 · GMV ¥72,065 · 边际 ¥21,352 · 回本 19.3月 · 反超 M45</div>
+    </footer>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. STATIC PRESETS & CONSTANTS
+    // =========================================================================
+    const RAMPS = [0.20, 0.30, 0.45, 0.60, 0.75, 0.90, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    const CARDS = [2, 2, 4, 4, 6, 6, 8, 8, 8, 8, 8, 8];
+
+    const SCENARIOS = {
+      pessimistic: {
+        key: 'pessimistic',
+        name: '悲观档',
+        gpuUsd: 3399,
+        overhead: 0.30,
+        relayGmv: 30000,
+        markup: 1.10,
+        own32b: 3990,
+        ownOcr: 2400,
+        ownFlux: 1800,
+        own14b: 2392,
+        payRate: 0.006,
+        rebateRate: 0.06,
+        trialRate: 0.12,
+        overflowRate: 0.04,
+        colo: 4500,
+        selfNet: 2748,
+        cloudNet: 2000,
+        maintBase: 0.065
+      },
+      base: {
+        key: 'base',
+        name: '基准档',
+        gpuUsd: 3199,
+        overhead: 0.225,
+        relayGmv: 50000,
+        markup: 1.15,
+        own32b: 7980,
+        ownOcr: 6000,
+        ownFlux: 3600,
+        own14b: 4485,
+        payRate: 0.006,
+        rebateRate: 0.04,
+        trialRate: 0.08,
+        overflowRate: 0.02,
+        colo: 3750,
+        selfNet: 1500,
+        cloudNet: 1500,
+        maintBase: 0.065
+      },
+      optimistic: {
+        key: 'optimistic',
+        name: '乐观档',
+        gpuUsd: 2999,
+        overhead: 0.15,
+        relayGmv: 70000,
+        markup: 1.20,
+        own32b: 11970,
+        ownOcr: 10800,
+        ownFlux: 5400,
+        own14b: 7475,
+        payRate: 0.006,
+        rebateRate: 0.03,
+        trialRate: 0.05,
+        overflowRate: 0.01,
+        colo: 3000,
+        selfNet: 1250,
+        cloudNet: 1500,
+        maintBase: 0.065
+      }
+    };
+
+    const GPUS = [
+      {
+        id: '4090_base',
+        name: 'RTX 4090 24G 涡轮',
+        tag: '原报告基准',
+        vramPerCard: 24,
+        totalVram: 192,
+        isUsdLinked: true,
+        fixedRmb: null,
+        cloudHourly: 1.88,
+        maintRate: 0.065,
+        ownRevScale: 1.00,
+        note: '停产后溢价高，用于与原基准校验'
+      },
+      {
+        id: '4090_sz',
+        name: 'RTX 4090 24G 深圳含税',
+        tag: '渠道省 ¥3.3万',
+        vramPerCard: 24,
+        totalVram: 192,
+        isUsdLinked: false,
+        fixedRmb: 19800,
+        cloudHourly: 1.88,
+        maintRate: 0.065,
+        ownRevScale: 1.00,
+        note: '全新三年保含税，性价比显著优于原口径'
+      },
+      {
+        id: '4090_48g',
+        name: 'RTX 4090 48G 涡轮魔改',
+        tag: '每GB显存最省',
+        vramPerCard: 48,
+        totalVram: 384,
+        isUsdLinked: false,
+        fixedRmb: 23250,
+        cloudHourly: 1.88,
+        maintRate: 0.085,
+        ownRevScale: 1.15,
+        note: '384GB超大显存，需留足8.5%非官保维保金'
+      },
+      {
+        id: '3090_24g',
+        name: 'RTX 3090 24G 二手涡轮',
+        tag: '低门槛 ¥8.8万',
+        vramPerCard: 24,
+        totalVram: 192,
+        isUsdLinked: false,
+        fixedRmb: 9000,
+        cloudHourly: 1.20,
+        maintRate: 0.100,
+        ownRevScale: 0.78,
+        note: '无原生 FP8 且无官保，维保备金按 10% 计提'
+      },
+      {
+        id: '5090_32g',
+        name: 'RTX 5090 32G 旗舰现货',
+        tag: '对冲高云租',
+        vramPerCard: 32,
+        totalVram: 256,
+        isUsdLinked: false,
+        fixedRmb: 28000,
+        cloudHourly: 2.93,
+        maintRate: 0.065,
+        ownRevScale: 1.25,
+        note: 'GDDR7 高带宽，相对 ¥2.93/h 云租省租明显'
+      }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      scenarioKey: 'base',
+      gpuId: '4090_base',
+      fxRate: 7.25,
+      gpuPriceRmb: 3199 * 7.25, // exact float 23192.75
+      manualPriceOverride: false,
+      overhead: 0.225,
+      cloudHourly: 1.88,
+      colo: 3750,
+      relayGmv: 50000,
+      markup: 1.15,
+      ownRevScale: 1.00,
+      maintRate: 0.065,
+      leverNoTrial: false,
+      leverSupport: false,
+      leverOverseas: false,
+      depMode: '24m', // '24m' | '36m'
+      horizon: 48,    // 12 | 48
+      auditOpen: true
+    };
+
+    let cashflowChart = null;
+    let pnlChart = null;
+    let linesChart = null;
+
+    // =========================================================================
+    // 3. CORE FINANCIAL ENGINE (100% EXACT FORMULAS)
+    // =========================================================================
+    function computeModel(params) {
+      const sc = SCENARIOS[params.scenarioKey];
+      const gpuPriceRmb = params.gpuPriceRmb;
+      const capex = gpuPriceRmb * 8 * (1 + params.overhead);
+
+      const depMonthly = params.depMode === '24m'
+        ? capex / 24
+        : (capex * 0.85) / 36;
+
+      const own32b = sc.own32b * params.ownRevScale;
+      const ownOcr = sc.ownOcr * params.ownRevScale;
+      const ownFlux = sc.ownFlux * params.ownRevScale;
+      const own14b = sc.own14b * params.ownRevScale;
+      const ownRev = own32b + ownOcr + ownFlux + own14b;
+
+      const relayGmv = params.relayGmv;
+      const gmv = relayGmv + ownRev;
+      const relayUpstream = relayGmv / params.markup;
+      const relayGp = relayGmv - relayUpstream;
+      const relayGpRate = 1 - 1 / params.markup;
+
+      // Helper for monthly variable costs & net contribution at ramp factor r
+      function calcMonthlyContribution(r) {
+        const mRelayGmv = relayGmv * r;
+        const mOwnRev = ownRev * r;
+        const mGmv = mRelayGmv + mOwnRev;
+        const mRelayUpstream = mRelayGmv / params.markup;
+        const mRelayGp = mRelayGmv - mRelayUpstream;
+
+        const mVat = (!params.leverOverseas && mGmv > 100000)
+          ? (mGmv / 1.01) * 0.01
+          : 0;
+        const mPayRate = params.leverOverseas ? 0.049 : sc.payRate;
+        const mPayFee = mGmv * mPayRate;
+        const mRebate = mGmv * sc.rebateRate;
+        const mTrial = params.leverNoTrial ? 0 : mRelayUpstream * sc.trialRate;
+        const mOverflow = mOwnRev * sc.overflowRate;
+        const mVarTotal = mVat + mPayFee + mRebate + mTrial + mOverflow;
+        const mContrib = mRelayGp + mOwnRev - mVarTotal;
+
+        return {
+          gmv: mGmv,
+          relayUpstream: mRelayUpstream,
+          relayGp: mRelayGp,
+          ownRev: mOwnRev,
+          vat: mVat,
+          payFee: mPayFee,
+          rebate: mRebate,
+          trial: mTrial,
+          overflow: mOverflow,
+          varTotal: mVarTotal,
+          contrib: mContrib
+        };
+      }
+
+      const steady = calcMonthlyContribution(1.0);
+
+      const effectiveColo = params.leverOverseas ? 9000 : params.colo;
+      const selfNet = sc.selfNet;
+      const maintMonthly = (capex * params.maintRate) / 12;
+      const supportMonthly = params.leverSupport ? 3500 : 0;
+
+      const fixedCashBase = effectiveColo + selfNet + maintMonthly; // M1-M3
+      const fixedCashSteady = fixedCashBase + supportMonthly;       // M4+ (steady state)
+
+      const selfCashFlowSteady = steady.contrib - fixedCashSteady;
+      const selfNetProfitSteady = selfCashFlowSteady - depMonthly;
+
+      const cloudCost8 = params.cloudHourly * 8 * 720 + sc.cloudNet;
+      const cloudCashFlowSteady = steady.contrib - (cloudCost8 + supportMonthly);
+
+      // 48-month (extend to 120 internally for exact long payback/crossover) rolling simulation
+      const SIM_MONTHS = 120;
+      const cumA = new Array(SIM_MONTHS + 1);
+      const cumB = new Array(SIM_MONTHS + 1);
+      const cumC = new Array(SIM_MONTHS + 1);
+
+      cumA[0] = -capex;
+      cumB[0] = 0;
+      cumC[0] = 0;
+
+      for (let m = 1; m <= SIM_MONTHS; m++) {
+        const r = m <= 12 ? RAMPS[m - 1] : 1.0;
+        const cards = m <= 12 ? CARDS[m - 1] : 8;
+        const mc = calcMonthlyContribution(r);
+        const sup = (params.leverSupport && m >= 4) ? 3500 : 0;
+        const selfFixM = fixedCashBase + sup;
+        const cloudCostM = params.cloudHourly * cards * 720 + sc.cloudNet + sup;
+
+        // Strategy A: M1 Direct Buy
+        cumA[m] = cumA[m - 1] + (mc.contrib - selfFixM);
+
+        // Strategy B: Rent M1-M6, Buy Hardware at M7 & switch to self-hosted
+        if (m <= 6) {
+          cumB[m] = cumB[m - 1] + (mc.contrib - cloudCostM);
+        } else if (m === 7) {
+          cumB[m] = cumB[m - 1] - capex + (mc.contrib - selfFixM);
+        } else {
+          cumB[m] = cumB[m - 1] + (mc.contrib - selfFixM);
+        }
+
+        // Strategy C: Full Elastic Cloud Rental
+        cumC[m] = cumC[m - 1] + (mc.contrib - cloudCostM);
+      }
+
+      // Peak Startup Capital Needed (over 48m window)
+      const peakA = Math.abs(Math.min(0, ...cumA.slice(0, 49)));
+      const peakB = Math.abs(Math.min(0, ...cumB.slice(0, 49)));
+      const peakC = Math.abs(Math.min(0, ...cumC.slice(0, 49)));
+
+      // Linear interpolated payback month
+      function findPayback(arr, startMonth) {
+        for (let m = startMonth; m <= SIM_MONTHS; m++) {
+          if (arr[m - 1] < 0 && arr[m] >= 0) {
+            const delta = arr[m] - arr[m - 1];
+            return delta > 0 ? (m - 1) + (0 - arr[m - 1]) / delta : m;
+          }
+        }
+        // Check if steady state is positive beyond 120 months
+        if (selfCashFlowSteady > 0 && arr[SIM_MONTHS] < 0) {
+          return SIM_MONTHS + Math.abs(arr[SIM_MONTHS]) / selfCashFlowSteady;
+        }
+        return null;
+      }
+
+      const paybackA = findPayback(cumA, 1);
+      const paybackB = findPayback(cumB, 7);
+
+      // Crossover month: first month >= 1 where Strategy A >= Strategy C
+      let crossoverMonth = null;
+      for (let m = 1; m <= SIM_MONTHS; m++) {
+        if (cumA[m] >= cumC[m]) {
+          crossoverMonth = m;
+          break;
+        }
+      }
+      if (crossoverMonth === null && selfCashFlowSteady > cloudCashFlowSteady) {
+        const gap = cumC[SIM_MONTHS] - cumA[SIM_MONTHS];
+        const adv = selfCashFlowSteady - cloudCashFlowSteady;
+        crossoverMonth = Math.ceil(SIM_MONTHS + gap / adv);
+      }
+
+      return {
+        capex,
+        gpuPriceRmb,
+        depMonthly,
+        own32b,
+        ownOcr,
+        ownFlux,
+        own14b,
+        ownRev,
+        relayGmv,
+        gmv,
+        relayUpstream,
+        relayGp,
+        relayGpRate,
+        steady,
+        effectiveColo,
+        selfNet,
+        maintMonthly,
+        supportMonthly,
+        fixedCashSteady,
+        selfCashFlowSteady,
+        selfNetProfitSteady,
+        cloudCost8,
+        cloudCashFlowSteady,
+        cumA: cumA.slice(0, 49),
+        cumB: cumB.slice(0, 49),
+        cumC: cumC.slice(0, 49),
+        peakA,
+        peakB,
+        peakC,
+        m12A: cumA[12],
+        m12B: cumB[12],
+        m12C: cumC[12],
+        m48A: cumA[48],
+        m48B: cumB[48],
+        m48C: cumC[48],
+        paybackA,
+        paybackB,
+        crossoverMonth
+      };
+    }
+
+    // =========================================================================
+    // 4. FORMATTING HELPERS
+    // =========================================================================
+    function fmtRmb(val, showPlus = false) {
+      const rounded = Math.round(val);
+      const sign = rounded < 0 ? '-' : (showPlus && rounded > 0 ? '+' : '');
+      return `${sign}¥${Math.abs(rounded).toLocaleString('zh-CN')}`;
+    }
+
+    function fmtPayback(months) {
+      if (months === null || !isFinite(months)) return '无法回本';
+      if (months > 120) return '>120 个月';
+      return `${months.toFixed(1)} 个月`;
+    }
+
+    function fmtCrossover(m) {
+      if (m === null) return '永不反超';
+      if (m > 120) return '>120 个月';
+      return `第 ${m} 个月`;
+    }
+
+    // =========================================================================
+    // 5. USER INTERACTION HANDLERS
+    // =========================================================================
+    function applyScenario(key) {
+      const sc = SCENARIOS[key];
+      const gpu = GPUS.find(g => g.id === state.gpuId);
+      state.scenarioKey = key;
+      state.overhead = sc.overhead;
+      state.colo = sc.colo;
+      state.relayGmv = sc.relayGmv;
+      state.markup = sc.markup;
+      state.manualPriceOverride = false;
+
+      if (gpu.isUsdLinked) {
+        state.gpuPriceRmb = sc.gpuUsd * state.fxRate;
+      } else {
+        state.gpuPriceRmb = gpu.fixedRmb;
+      }
+      state.ownRevScale = gpu.ownRevScale;
+
+      syncControlsFromState();
+      renderAll();
+    }
+
+    function selectGpu(gpuId) {
+      const gpu = GPUS.find(g => g.id === gpuId);
+      const sc = SCENARIOS[state.scenarioKey];
+      state.gpuId = gpuId;
+      state.manualPriceOverride = false;
+      state.gpuPriceRmb = gpu.isUsdLinked ? sc.gpuUsd * state.fxRate : gpu.fixedRmb;
+      state.cloudHourly = gpu.cloudHourly;
+      state.maintRate = gpu.maintRate;
+      state.ownRevScale = gpu.ownRevScale;
+
+      syncControlsFromState();
+      renderAll();
+    }
+
+    function toggleFxRate() {
+      const isCurrentlyLive = Math.abs(state.fxRate - 6.71) < 0.005;
+      state.fxRate = isCurrentlyLive ? 7.25 : 6.71;
+      const gpu = GPUS.find(g => g.id === state.gpuId);
+      const sc = SCENARIOS[state.scenarioKey];
+      if (gpu.isUsdLinked) {
+        state.gpuPriceRmb = sc.gpuUsd * state.fxRate;
+        state.manualPriceOverride = false;
+      }
+      syncControlsFromState();
+      renderAll();
+    }
+
+    function onFxSlider(val) {
+      const newFx = parseFloat(val);
+      const oldFx = state.fxRate;
+      state.fxRate = newFx;
+      const gpu = GPUS.find(g => g.id === state.gpuId);
+      const sc = SCENARIOS[state.scenarioKey];
+      if (gpu.isUsdLinked && !state.manualPriceOverride) {
+        state.gpuPriceRmb = sc.gpuUsd * newFx;
+      } else if (gpu.isUsdLinked && state.manualPriceOverride && oldFx > 0) {
+        state.gpuPriceRmb = (state.gpuPriceRmb / oldFx) * newFx;
+      }
+      syncControlsFromState();
+      renderAll();
+    }
+
+    function onGpuPriceSlider(val) {
+      state.gpuPriceRmb = parseFloat(val);
+      state.manualPriceOverride = true;
+      renderAll();
+    }
+
+    function onControlChange() {
+      state.overhead = parseFloat(document.getElementById('slider-overhead').value) / 100;
+      state.cloudHourly = parseFloat(document.getElementById('slider-cloud-hr').value);
+      state.colo = parseFloat(document.getElementById('slider-colo').value);
+      state.relayGmv = parseFloat(document.getElementById('slider-relay-gmv').value);
+      state.markup = parseFloat(document.getElementById('slider-markup').value);
+      state.ownRevScale = parseFloat(document.getElementById('slider-own-scale').value) / 100;
+
+      state.leverNoTrial = document.getElementById('lever-no-trial').checked;
+      state.leverSupport = document.getElementById('lever-support').checked;
+      state.leverOverseas = document.getElementById('lever-overseas').checked;
+
+      renderAll();
+    }
+
+    function setDepreciation(mode) {
+      state.depMode = mode;
+      renderAll();
+    }
+
+    function setHorizon(months) {
+      state.horizon = months;
+      renderAll();
+    }
+
+    function toggleAuditBar() {
+      state.auditOpen = !state.auditOpen;
+      const el = document.getElementById('audit-content');
+      const txt = document.getElementById('audit-toggle-text');
+      const chev = document.getElementById('audit-chevron');
+      el.classList.toggle('hidden', !state.auditOpen);
+      txt.textContent = state.auditOpen ? '收起' : '展开审查';
+      chev.style.transform = state.auditOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+
+    function resetToBaseline() {
+      state.scenarioKey = 'base';
+      state.gpuId = '4090_base';
+      state.fxRate = 7.25;
+      state.gpuPriceRmb = 3199 * 7.25;
+      state.manualPriceOverride = false;
+      state.overhead = 0.225;
+      state.cloudHourly = 1.88;
+      state.colo = 3750;
+      state.relayGmv = 50000;
+      state.markup = 1.15;
+      state.ownRevScale = 1.00;
+      state.maintRate = 0.065;
+      state.leverNoTrial = false;
+      state.leverSupport = false;
+      state.leverOverseas = false;
+      state.depMode = '24m';
+      state.horizon = 48;
+
+      syncControlsFromState();
+      renderAll();
+    }
+
+    function syncControlsFromState() {
+      document.getElementById('slider-gpu-price').value = Math.round(state.gpuPriceRmb);
+      document.getElementById('slider-fx').value = state.fxRate.toFixed(2);
+      document.getElementById('slider-overhead').value = (state.overhead * 100).toFixed(1);
+      document.getElementById('slider-cloud-hr').value = state.cloudHourly.toFixed(2);
+      document.getElementById('slider-colo').value = Math.round(state.colo);
+      document.getElementById('slider-relay-gmv').value = Math.round(state.relayGmv);
+      document.getElementById('slider-markup').value = state.markup.toFixed(2);
+      document.getElementById('slider-own-scale').value = Math.round(state.ownRevScale * 100);
+
+      document.getElementById('lever-no-trial').checked = state.leverNoTrial;
+      document.getElementById('lever-support').checked = state.leverSupport;
+      document.getElementById('lever-overseas').checked = state.leverOverseas;
+    }
+
+    // =========================================================================
+    // 6. RENDERING FUNCTIONS
+    // =========================================================================
+    function renderAll() {
+      const res = computeModel(state);
+      const sc = SCENARIOS[state.scenarioKey];
+      const activeGpu = GPUS.find(g => g.id === state.gpuId);
+
+      // Header buttons styling
+      ['pessimistic', 'base', 'optimistic'].forEach(k => {
+        const btn = document.getElementById(`btn-${k}`);
+        if (k === state.scenarioKey) {
+          btn.className = 'px-3 py-1.5 text-xs font-medium rounded-md transition bg-accent text-white shadow';
+        } else {
+          btn.className = 'px-3 py-1.5 text-xs font-medium rounded-md transition text-muted hover:text-txt';
+        }
+      });
+
+      const isLiveFx = Math.abs(state.fxRate - 6.71) < 0.005;
+      document.getElementById('fx-toggle-label').textContent = isLiveFx ? '恢复原口径 7.25' : '切换实时汇率 6.71';
+      document.getElementById('scenario-tag').textContent = `${sc.name}${state.leverOverseas ? ' · 海外模式' : ' · 杭州国内'}`;
+      document.getElementById('active-gpu-badge').textContent = `当前选中：${activeGpu.name}`;
+
+      // Depreciation toggle buttons
+      document.getElementById('btn-dep-24').className = state.depMode === '24m'
+        ? 'py-1.5 px-2 text-xs font-medium rounded-md bg-accent text-white transition'
+        : 'py-1.5 px-2 text-xs font-medium rounded-md text-muted hover:text-txt transition';
+      document.getElementById('btn-dep-36').className = state.depMode === '36m'
+        ? 'py-1.5 px-2 text-xs font-medium rounded-md bg-accent text-white transition'
+        : 'py-1.5 px-2 text-xs font-medium rounded-md text-muted hover:text-txt transition';
+      document.getElementById('pnl-dep-badge').textContent = state.depMode === '24m'
+        ? '当前折旧：24个月直线 (0残值)'
+        : '当前折旧：36个月直线 (15%残值)';
+
+      // Horizon buttons
+      document.getElementById('btn-horizon-12').className = state.horizon === 12
+        ? 'px-3 py-1 text-xs font-medium rounded-md transition bg-accent text-white'
+        : 'px-3 py-1 text-xs font-medium rounded-md transition text-muted hover:text-txt';
+      document.getElementById('btn-horizon-48').className = state.horizon === 48
+        ? 'px-3 py-1 text-xs font-medium rounded-md transition bg-accent text-white'
+        : 'px-3 py-1 text-xs font-medium rounded-md transition text-muted hover:text-txt';
+
+      // Slider readouts
+      document.getElementById('val-gpu-price').textContent = fmtRmb(state.gpuPriceRmb);
+      document.getElementById('hint-gpu-usd').textContent = `≈ $${Math.round(state.gpuPriceRmb / state.fxRate).toLocaleString()} @ ${state.fxRate.toFixed(2)}`;
+      document.getElementById('val-fx').textContent = state.fxRate.toFixed(2);
+      document.getElementById('val-overhead').textContent = `${(state.overhead * 100).toFixed(1)}%`;
+      document.getElementById('val-cloud-hr').textContent = `¥${state.cloudHourly.toFixed(2)}/h`;
+      document.getElementById('hint-cloud-mo').textContent = `8卡满月含网 ${fmtRmb(res.cloudCost8)}`;
+
+      const coloSlider = document.getElementById('slider-colo');
+      coloSlider.disabled = state.leverOverseas;
+      document.getElementById('val-colo').textContent = state.leverOverseas
+        ? '¥9,000/月 (海外接管)'
+        : `${fmtRmb(state.colo)}/月`;
+      document.getElementById('hint-colo-note').textContent = state.leverOverseas
+        ? '已由海外模式锁定 ¥9,000'
+        : '含电费 · 高密约 ¥5k–7.5k';
+
+      document.getElementById('val-relay-gmv').textContent = fmtRmb(state.relayGmv);
+      document.getElementById('val-markup').textContent = `${state.markup.toFixed(2)}x`;
+      document.getElementById('val-markup-gp').textContent = `(真实毛利 ${(res.relayGpRate * 100).toFixed(1)}%)`;
+      document.getElementById('val-own-scale').textContent = `${Math.round(state.ownRevScale * 100)}%`;
+      document.getElementById('hint-own-rev').textContent = `自有卡合计 ${fmtRmb(res.ownRev)}/月`;
+
+      // Render GPU Cards
+      renderGpuCards(sc);
+
+      // Render Top 4 KPIs
+      renderKpis(res, activeGpu);
+
+      // Render Charts
+      renderCharts(res);
+
+      // Render Path Comparison Table & Decision Banner
+      renderPathTable(res);
+
+      // Render 5-GPU Matrix Table
+      renderMatrixTable(sc);
+
+      // Render P&L Table
+      renderPnlTable(res);
+    }
+
+    function renderGpuCards(sc) {
+      const container = document.getElementById('gpu-cards-grid');
+      container.innerHTML = GPUS.map(gpu => {
+        const isActive = gpu.id === state.gpuId;
+        const unitPrice = isActive
+          ? state.gpuPriceRmb
+          : (gpu.isUsdLinked ? sc.gpuUsd * state.fxRate : gpu.fixedRmb);
+        const capex = unitPrice * 8 * (1 + state.overhead);
+        const cloudHr = isActive ? state.cloudHourly : gpu.cloudHourly;
+
+        return `
+          <button onclick="selectGpu('${gpu.id}')" class="gpu-card text-left rounded-xl p-3.5 bg-card border border-borderc flex flex-col justify-between gap-2 ${isActive ? 'gpu-card-active' : ''}">
+            <div>
+              <div class="flex items-center justify-between gap-1.5 mb-1">
+                <span class="text-xs font-bold text-txt truncate">${gpu.name}</span>
+                <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-surface border border-borderc ${isActive ? 'text-blue-300 border-accent/40' : 'text-muted'}">${gpu.vramPerCard}G×8</span>
+              </div>
+              <div class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded ${isActive ? 'bg-accent/20 text-blue-300' : 'bg-surface text-amber-300/90'} mb-2">${gpu.tag}</div>
+            </div>
+            <div class="space-y-1 text-[11px] num">
+              <div class="flex justify-between"><span class="text-muted font-sans">单卡参考</span><span class="text-txt font-semibold">${fmtRmb(unitPrice)}</span></div>
+              <div class="flex justify-between"><span class="text-muted font-sans">8卡整机</span><span class="text-blue-300 font-semibold">${fmtRmb(capex)}</span></div>
+              <div class="flex justify-between"><span class="text-muted font-sans">云卡对标</span><span class="text-gain">¥${cloudHr.toFixed(2)}/h · 系数 ${Math.round((isActive ? state.ownRevScale : gpu.ownRevScale) * 100)}%</span></div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderKpis(res, activeGpu) {
+      // KPI 1
+      const fullMonthlySelfCost = res.fixedCashSteady + res.depMonthly;
+      document.getElementById('kpi-capex').textContent = fmtRmb(res.capex);
+      document.getElementById('kpi-capex-sub').textContent = `全口径月成本 ${fmtRmb(fullMonthlySelfCost)} vs 8卡云租 ${fmtRmb(res.cloudCost8 + res.supportMonthly)}`;
+      document.getElementById('kpi-capex-meta').textContent = `${fmtRmb(res.gpuPriceRmb)} · ${fmtRmb(res.capex / activeGpu.totalVram)}/GB`;
+
+      // KPI 2
+      document.getElementById('kpi-gmv').textContent = fmtRmb(res.gmv);
+      const vatBadge = document.getElementById('kpi-vat-badge');
+      const cliffBar = document.getElementById('kpi-cliff-bar');
+      const pct = Math.min(100, (res.gmv / 100000) * 100);
+      document.getElementById('kpi-cliff-pct').textContent = `${((res.gmv / 100000) * 100).toFixed(1)}%`;
+      cliffBar.style.width = `${pct}%`;
+
+      if (state.leverOverseas) {
+        vatBadge.className = 'num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30';
+        vatBadge.textContent = '海外模式 · 免国内税';
+        cliffBar.className = 'h-full rounded-full bg-accent transition-all duration-300';
+      } else if (res.gmv > 100000) {
+        vatBadge.className = 'num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-loss/15 text-loss border border-loss/40';
+        vatBadge.textContent = `触发 1% 增值税 (${fmtRmb(-res.steady.vat)})`;
+        cliffBar.className = 'h-full rounded-full bg-loss transition-all duration-300';
+      } else if (res.gmv >= 85000) {
+        vatBadge.className = 'num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warn/15 text-warn border border-warn/40';
+        vatBadge.textContent = '接近 10万免税红线';
+        cliffBar.className = 'h-full rounded-full bg-warn transition-all duration-300';
+      } else {
+        vatBadge.className = 'num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gain/15 text-gain border border-gain/30';
+        vatBadge.textContent = '免征增值税 (¥0)';
+        cliffBar.className = 'h-full rounded-full bg-gain transition-all duration-300';
+      }
+
+      document.getElementById('kpi-contrib').textContent = fmtRmb(res.steady.contrib);
+      document.getElementById('kpi-contrib').className = `num font-semibold ${res.steady.contrib >= 0 ? 'text-emerald-400' : 'text-loss'}`;
+
+      // KPI 3
+      const pbEl = document.getElementById('kpi-payback-a');
+      pbEl.textContent = fmtPayback(res.paybackA);
+      if (res.paybackA === null) {
+        pbEl.className = 'num text-2xl sm:text-[26px] font-bold text-loss tracking-tight';
+      } else if (res.paybackA <= 12) {
+        pbEl.className = 'num text-2xl sm:text-[26px] font-bold text-gain tracking-tight';
+      } else if (res.paybackA <= 20) {
+        pbEl.className = 'num text-2xl sm:text-[26px] font-bold text-warn tracking-tight';
+      } else {
+        pbEl.className = 'num text-2xl sm:text-[26px] font-bold text-loss tracking-tight';
+      }
+      document.getElementById('kpi-peak-a').textContent = `峰值启动资金需求：${fmtRmb(res.peakA)}`;
+      document.getElementById('kpi-self-cf').textContent = `${fmtRmb(res.selfCashFlowSteady)} / ${fmtRmb(res.selfNetProfitSteady)}`;
+
+      // KPI 4
+      const m12CEl = document.getElementById('kpi-m12-c');
+      m12CEl.textContent = fmtRmb(res.m12C, true);
+      m12CEl.className = `num text-2xl sm:text-[26px] font-bold tracking-tight ${res.m12C >= 0 ? 'text-gain' : 'text-loss'}`;
+      document.getElementById('kpi-crossover').textContent = `策略 A 反超策略 C 时点：${fmtCrossover(res.crossoverMonth)}`;
+      const cloudCfEl = document.getElementById('kpi-cloud-cf');
+      cloudCfEl.textContent = `${fmtRmb(res.cloudCashFlowSteady, true)} / 月`;
+      cloudCfEl.className = `num font-semibold ${res.cloudCashFlowSteady >= 0 ? 'text-emerald-400' : 'text-loss'}`;
+    }
+
+    function renderCharts(res) {
+      Chart.defaults.color = '#94A3B8';
+      Chart.defaults.font.family = '"JetBrains Mono", "Inter", system-ui, sans-serif';
+
+      // --- 1. Rolling Cash Flow Line Chart ---
+      const maxM = state.horizon;
+      const labels = Array.from({ length: maxM + 1 }, (_, i) => i === 0 ? 'M0' : `M${i}`);
+      const dataA = res.cumA.slice(0, maxM + 1).map(v => Math.round(v));
+      const dataB = res.cumB.slice(0, maxM + 1).map(v => Math.round(v));
+      const dataC = res.cumC.slice(0, maxM + 1).map(v => Math.round(v));
+      const zeroLine = labels.map(() => 0);
+
+      if (cashflowChart) cashflowChart.destroy();
+      const ctx1 = document.getElementById('chart-cashflow').getContext('2d');
+      cashflowChart = new Chart(ctx1, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '策略 C：全程弹性租卡',
+              data: dataC,
+              borderColor: '#10B981',
+              backgroundColor: 'rgba(16, 185, 129, 0.10)',
+              borderWidth: 2.5,
+              tension: 0.25,
+              pointRadius: maxM === 12 ? 3.5 : 0,
+              pointHoverRadius: 5,
+              fill: false
+            },
+            {
+              label: '策略 A：M1 直买 8 卡',
+              data: dataA,
+              borderColor: '#3B82F6',
+              backgroundColor: 'rgba(59, 130, 246, 0.12)',
+              borderWidth: 2.5,
+              tension: 0.2,
+              pointRadius: maxM === 12 ? 3.5 : 0,
+              pointHoverRadius: 5,
+              fill: false
+            },
+            {
+              label: '策略 B：先租后买 (M7购机)',
+              data: dataB,
+              borderColor: '#F59E0B',
+              borderDash: [5, 4],
+              borderWidth: 2.2,
+              tension: 0.15,
+              pointRadius: maxM === 12 ? 3 : 0,
+              pointHoverRadius: 5,
+              fill: false
+            },
+            {
+              label: '盈亏平衡线 (¥0)',
+              data: zeroLine,
+              borderColor: 'rgba(148, 163, 184, 0.45)',
+              borderDash: [3, 3],
+              borderWidth: 1,
+              pointRadius: 0,
+              pointHoverRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: {
+                usePointStyle: true,
+                boxWidth: 8,
+                padding: 14,
+                filter: item => item.text !== '盈亏平衡线 (¥0)',
+                font: { size: 11 }
+              }
+            },
+            tooltip: {
+              backgroundColor: '#131822',
+              borderColor: '#252F42',
+              borderWidth: 1,
+              titleColor: '#F1F5F9',
+              bodyColor: '#CBD5E1',
+              padding: 10,
+              filter: item => item.dataset.label !== '盈亏平衡线 (¥0)',
+              callbacks: {
+                label: ctx => ` ${ctx.dataset.label}: ${fmtRmb(ctx.parsed.y, true)}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(37, 47, 66, 0.45)' },
+              ticks: { maxTicksLimit: maxM === 12 ? 13 : 13, font: { size: 11 } }
+            },
+            y: {
+              grid: { color: 'rgba(37, 47, 66, 0.55)' },
+              ticks: {
+                font: { size: 11 },
+                callback: v => v === 0 ? '¥0' : `${v > 0 ? '+' : ''}¥${(v / 10000).toFixed(0)}万`
+              }
+            }
+          }
+        }
+      });
+
+      // --- 2. Steady Monthly P&L Bar Chart ---
+      const grossPool = res.relayGp + res.ownRev;
+      const pnlLabels = ['总毛利池', '变动损耗', '月净边际', '自建固定', '自建现金流', '月折旧', '账面净利', '云租现金流'];
+      const pnlVals = [
+        Math.round(grossPool),
+        -Math.round(res.steady.varTotal),
+        Math.round(res.steady.contrib),
+        -Math.round(res.fixedCashSteady),
+        Math.round(res.selfCashFlowSteady),
+        -Math.round(res.depMonthly),
+        Math.round(res.selfNetProfitSteady),
+        Math.round(res.cloudCashFlowSteady)
+      ];
+      const pnlColors = [
+        '#3B82F6',
+        '#EF4444',
+        '#38BDF8',
+        '#F59E0B',
+        res.selfCashFlowSteady >= 0 ? '#10B981' : '#EF4444',
+        '#64748B',
+        res.selfNetProfitSteady >= 0 ? '#34D399' : '#EF4444',
+        res.cloudCashFlowSteady >= 0 ? '#8B5CF6' : '#EF4444'
+      ];
+
+      if (pnlChart) pnlChart.destroy();
+      const ctx2 = document.getElementById('chart-pnl').getContext('2d');
+      pnlChart = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: pnlLabels,
+          datasets: [{
+            label: '月度金额',
+            data: pnlVals,
+            backgroundColor: pnlColors,
+            borderRadius: 5,
+            maxBarThickness: 28
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#131822',
+              borderColor: '#252F42',
+              borderWidth: 1,
+              callbacks: {
+                label: ctx => ` ${fmtRmb(ctx.parsed.y, true)} / 月`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 10 }, maxRotation: 35, minRotation: 0 }
+            },
+            y: {
+              grid: { color: 'rgba(37, 47, 66, 0.5)' },
+              ticks: {
+                font: { size: 10 },
+                callback: v => `¥${(v / 1000).toFixed(0)}k`
+              }
+            }
+          }
+        }
+      });
+
+      // --- 3. Production Line Horizontal Bar Chart ---
+      const lineLabels = ['PaddleOCR (1卡)', 'Flux 生图 (1卡)', '14B Agent (2卡)', '32B LoRA (4卡)'];
+      const totalRevs = [
+        Math.round(res.ownOcr),
+        Math.round(res.ownFlux),
+        Math.round(res.own14b),
+        Math.round(res.own32b)
+      ];
+      const perCardRevs = [
+        Math.round(res.ownOcr / 1),
+        Math.round(res.ownFlux / 1),
+        Math.round(res.own14b / 2),
+        Math.round(res.own32b / 4)
+      ];
+
+      if (linesChart) linesChart.destroy();
+      const ctx3 = document.getElementById('chart-lines').getContext('2d');
+      linesChart = new Chart(ctx3, {
+        type: 'bar',
+        data: {
+          labels: lineLabels,
+          datasets: [
+            {
+              label: '产线月总营收',
+              data: totalRevs,
+              backgroundColor: 'rgba(59, 130, 246, 0.85)',
+              borderRadius: 4,
+              barPercentage: 0.72
+            },
+            {
+              label: '单卡月产出 (坪效)',
+              data: perCardRevs,
+              backgroundColor: 'rgba(16, 185, 129, 0.88)',
+              borderRadius: 4,
+              barPercentage: 0.72
+            }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } }
+            },
+            tooltip: {
+              backgroundColor: '#131822',
+              borderColor: '#252F42',
+              borderWidth: 1,
+              callbacks: {
+                label: ctx => ` ${ctx.dataset.label}: ${fmtRmb(ctx.parsed.x)} / 月`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(37, 47, 66, 0.5)' },
+              ticks: { font: { size: 10 }, callback: v => `¥${(v / 1000).toFixed(0)}k` }
+            },
+            y: {
+              grid: { display: false },
+              ticks: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function renderPathTable(res) {
+      const tbody = document.getElementById('path-table-body');
+      const rows = [
+        {
+          name: '策略 A · M1 直接采购 8 卡',
+          dot: 'bg-accent',
+          peak: res.peakA,
+          m12: res.m12A,
+          m48: res.m48A,
+          payback: fmtPayback(res.paybackA),
+          tag: res.paybackA && res.paybackA <= 14 ? '现金流充裕可直上' : '前期沉没成本重'
+        },
+        {
+          name: '策略 B · 先租后买 (M7购机)',
+          dot: 'bg-warn',
+          peak: res.peakB,
+          m12: res.m12B,
+          m48: res.m48B,
+          payback: fmtPayback(res.paybackB),
+          tag: '前6月验证需求再落硬件'
+        },
+        {
+          name: '策略 C · 全程弹性云租卡',
+          dot: 'bg-gain',
+          peak: res.peakC,
+          m12: res.m12C,
+          m48: res.m48C,
+          payback: res.peakC === 0 ? '零硬件敞口' : fmtPayback(null),
+          tag: '轻资产稳现金流首选'
+        }
+      ];
+
+      tbody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-surface/60 transition">
+          <td class="py-2.5 pr-3 font-sans font-medium text-txt flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full ${r.dot} shrink-0"></span>${r.name}
+          </td>
+          <td class="py-2.5 px-3 text-right text-slate-200">${fmtRmb(r.peak)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold ${r.m12 >= 0 ? 'text-gain' : 'text-loss'}">${fmtRmb(r.m12, true)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold ${r.m48 >= 0 ? 'text-gain' : 'text-loss'}">${fmtRmb(r.m48, true)}</td>
+          <td class="py-2.5 px-3 text-right ${r.payback === '无法回本' ? 'text-loss' : 'text-slate-200'}">${r.payback}</td>
+          <td class="py-2.5 pl-3 font-sans text-muted">${r.tag}</td>
+        </tr>
+      `).join('');
+
+      // Dynamic Decision Advice
+      const banner = document.getElementById('decision-banner');
+      const txt = document.getElementById('decision-text');
+      if (res.selfCashFlowSteady <= 0 && res.cloudCashFlowSteady <= 0) {
+        banner.className = 'p-3.5 rounded-lg bg-loss/10 border border-loss/40 flex items-start gap-3';
+        txt.innerHTML = `<strong class="text-loss">高危预警：</strong>当前参数下自建月现金流 (<span class="num">${fmtRmb(res.selfCashFlowSteady)}</span>) 与云租月现金流 (<span class="num">${fmtRmb(res.cloudCashFlowSteady)}</span>) 均为负，严禁采购硬件。建议优先勾选<strong class="text-txt">“禁止试用走中转”</strong>、提高中转倍率或提升高坪效 OCR/生图占比。`;
+      } else if (res.crossoverMonth === null || res.crossoverMonth > 30) {
+        banner.className = 'p-3.5 rounded-lg bg-gain/10 border border-gain/35 flex items-start gap-3';
+        txt.innerHTML = `<strong class="text-gain">强烈建议执行策略 C（全程弹性租卡）：</strong>M1 直买需压资金 <span class="num text-txt">${fmtRmb(res.peakA)}</span>，回本周期 <span class="num text-warn">${fmtPayback(res.paybackA)}</span>，且需等到 <span class="num text-warn">${fmtCrossover(res.crossoverMonth)}</span> 才反超云租（超过硬件主流生命周期）。前 6–12 个月建议全部跑 AutoDL 弹性租卡，首年可沉淀现金 <span class="num text-gain">${fmtRmb(res.m12C, true)}</span>。`;
+      } else if (res.crossoverMonth > 18) {
+        banner.className = 'p-3.5 rounded-lg bg-warn/10 border border-warn/35 flex items-start gap-3';
+        txt.innerHTML = `<strong class="text-warn">推荐策略 B（先租后买 · M7 窗口期复核）：</strong>当前硬件回本周期 <span class="num text-txt">${fmtPayback(res.paybackA)}</span>，反超云租时点缩短至 <span class="num text-txt">${fmtCrossover(res.crossoverMonth)}</span>。前 6 个月用弹性云卡跑通杭州 B 端复购与高坪效产线，验证稳态后再在 M7 择机购入性价比硬件，峰值资金可压降至 <span class="num text-gain">${fmtRmb(res.peakB)}</span>。`;
+      } else {
+        banner.className = 'p-3.5 rounded-lg bg-accent/10 border border-accent/35 flex items-start gap-3';
+        txt.innerHTML = `<strong class="text-blue-300">自建经济性凸显（策略 A / B 均可考虑）：</strong>当前配置下 M1 直买回本仅 <span class="num text-gain">${fmtPayback(res.paybackA)}</span>，且 <span class="num text-gain">${fmtCrossover(res.crossoverMonth)}</span> 即反超云租，48 个月累计现金较纯租卡多出 <span class="num text-gain">${fmtRmb(res.m48A - res.m48C)}</span>。落地杭州前请先锁定高密机柜供电合同（≤5kW 报价）并做好故障备件预案。`;
+      }
+    }
+
+    function renderMatrixTable(sc) {
+      const tbody = document.getElementById('matrix-table-body');
+      tbody.innerHTML = GPUS.map(gpu => {
+        const isActive = gpu.id === state.gpuId;
+        const unitPrice = isActive
+          ? state.gpuPriceRmb
+          : (gpu.isUsdLinked ? sc.gpuUsd * state.fxRate : gpu.fixedRmb);
+
+        const simParams = {
+          ...state,
+          gpuId: gpu.id,
+          gpuPriceRmb: unitPrice,
+          cloudHourly: isActive ? state.cloudHourly : gpu.cloudHourly,
+          maintRate: isActive ? state.maintRate : gpu.maintRate,
+          ownRevScale: isActive ? state.ownRevScale : gpu.ownRevScale
+        };
+        const r = computeModel(simParams);
+        const perGb = r.capex / gpu.totalVram;
+
+        return `
+          <tr onclick="selectGpu('${gpu.id}')" class="cursor-pointer transition ${isActive ? 'bg-accent/15' : 'hover:bg-surface/60'}">
+            <td class="py-2.5 pr-3">
+              <div class="flex items-center gap-2">
+                <span class="w-1.5 h-5 rounded-full ${isActive ? 'bg-accent' : 'bg-borderc'}"></span>
+                <div>
+                  <div class="font-medium text-txt">${gpu.name}</div>
+                  <div class="text-[11px] text-muted">${gpu.note}</div>
+                </div>
+              </div>
+            </td>
+            <td class="py-2.5 px-2.5 text-right num text-slate-300">${gpu.totalVram} GB</td>
+            <td class="py-2.5 px-2.5 text-right num text-txt">${fmtRmb(unitPrice)}</td>
+            <td class="py-2.5 px-2.5 text-right num font-semibold text-blue-300">${fmtRmb(r.capex)}</td>
+            <td class="py-2.5 px-2.5 text-right num text-slate-300">${fmtRmb(perGb)}/GB</td>
+            <td class="py-2.5 px-2.5 text-right num text-slate-300">${Math.round(simParams.ownRevScale * 100)}%</td>
+            <td class="py-2.5 px-2.5 text-right num font-semibold ${r.selfCashFlowSteady >= 0 ? 'text-gain' : 'text-loss'}">${fmtRmb(r.selfCashFlowSteady, true)}</td>
+            <td class="py-2.5 px-2.5 text-right num ${r.cloudCashFlowSteady >= 0 ? 'text-slate-200' : 'text-loss'}">${fmtRmb(r.cloudCashFlowSteady, true)}</td>
+            <td class="py-2.5 px-2.5 text-right num font-semibold ${r.paybackA === null ? 'text-loss' : (r.paybackA <= 14 ? 'text-gain' : 'text-warn')}">${fmtPayback(r.paybackA)}</td>
+            <td class="py-2.5 pl-2.5 text-right num text-slate-300">${fmtCrossover(r.crossoverMonth)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderPnlTable(curRes) {
+      function staticPreset(key) {
+        const sc = SCENARIOS[key];
+        return computeModel({
+          scenarioKey: key,
+          gpuId: '4090_base',
+          fxRate: 7.25,
+          gpuPriceRmb: sc.gpuUsd * 7.25,
+          overhead: sc.overhead,
+          cloudHourly: 1.88,
+          colo: sc.colo,
+          relayGmv: sc.relayGmv,
+          markup: sc.markup,
+          ownRevScale: 1.00,
+          maintRate: 0.065,
+          leverNoTrial: false,
+          leverSupport: false,
+          leverOverseas: false,
+          depMode: state.depMode
+        });
+      }
+
+      const pess = staticPreset('pessimistic');
+      const base = staticPreset('base');
+      const opt = staticPreset('optimistic');
+
+      const lines = [
+        { label: '中转 API 稳态月流水', v: [pess.relayGmv, base.relayGmv, opt.relayGmv, curRes.relayGmv] },
+        { label: '(-) 中转上游采购成本', v: [-pess.relayUpstream, -base.relayUpstream, -opt.relayUpstream, -curRes.relayUpstream], sub: true },
+        { label: '= 中转 API 真实毛利', v: [pess.relayGp, base.relayGp, opt.relayGp, curRes.relayGp], bold: true },
+        { label: '(+) 32B Multi-LoRA（4卡）', v: [pess.own32b, base.own32b, opt.own32b, curRes.own32b], sub: true },
+        { label: '(+) PaddleOCR-VL（1卡）', v: [pess.ownOcr, base.ownOcr, opt.ownOcr, curRes.ownOcr], sub: true },
+        { label: '(+) Flux 生图（1卡）', v: [pess.ownFlux, base.ownFlux, opt.ownFlux, curRes.ownFlux], sub: true },
+        { label: '(+) 14B Agent 通道（2卡）', v: [pess.own14b, base.own14b, opt.own14b, curRes.own14b], sub: true },
+        { label: '= 自有卡算力营收合计', v: [pess.ownRev, base.ownRev, opt.ownRev, curRes.ownRev], bold: true },
+        { label: '稳态月总流水 GMV', v: [pess.gmv, base.gmv, opt.gmv, curRes.gmv], section: true },
+        { label: '(-) 增值税（>10万全额1%倒算）', v: [-pess.steady.vat, -base.steady.vat, -opt.steady.vat, -curRes.steady.vat], neg: true },
+        { label: '(-) 支付通道费率（国内0.6% / 海外4.9%）', v: [-pess.steady.payFee, -base.steady.payFee, -opt.steady.payFee, -curRes.steady.payFee], neg: true },
+        { label: '(-) 推广返佣 / 邀请奖励', v: [-pess.steady.rebate, -base.steady.rebate, -opt.steady.rebate, -curRes.steady.rebate], neg: true },
+        { label: '(-) 中转免费试用损耗', v: [-pess.steady.trial, -base.steady.trial, -opt.steady.trial, -curRes.steady.trial], neg: true },
+        { label: '(-) Serverless GPU 峰值溢流', v: [-pess.steady.overflow, -base.steady.overflow, -opt.steady.overflow, -curRes.steady.overflow], neg: true },
+        { label: '月净边际贡献', v: [pess.steady.contrib, base.steady.contrib, opt.steady.contrib, curRes.steady.contrib], section: true, colorSign: true },
+        { label: '(-) 机房托管月费（杭州 / 海外）', v: [-pess.effectiveColo, -base.effectiveColo, -opt.effectiveColo, -curRes.effectiveColo], neg: true },
+        { label: '(-) 网络与基础安全防护', v: [-pess.selfNet, -base.selfNet, -opt.selfNet, -curRes.selfNet], neg: true },
+        { label: '(-) 硬件维保备用金（按月计提）', v: [-pess.maintMonthly, -base.maintMonthly, -opt.maintMonthly, -curRes.maintMonthly], neg: true },
+        { label: '(-) M4起外包客服与运维', v: [-pess.supportMonthly, -base.supportMonthly, -opt.supportMonthly, -curRes.supportMonthly], neg: true },
+        { label: '自建稳态月现金流（EBITDA 口径）', v: [pess.selfCashFlowSteady, base.selfCashFlowSteady, opt.selfCashFlowSteady, curRes.selfCashFlowSteady], section: true, colorSign: true },
+        { label: '(-) 硬件月度折旧摊销', v: [-pess.depMonthly, -base.depMonthly, -opt.depMonthly, -curRes.depMonthly], neg: true },
+        { label: '自建稳态月账面净利', v: [pess.selfNetProfitSteady, base.selfNetProfitSteady, opt.selfNetProfitSteady, curRes.selfNetProfitSteady], bold: true, colorSign: true },
+        { label: '对照：8 卡云租稳态月成本（含网费/客服）', v: [-(pess.cloudCost8 + pess.supportMonthly), -(base.cloudCost8 + base.supportMonthly), -(opt.cloudCost8 + opt.supportMonthly), -(curRes.cloudCost8 + curRes.supportMonthly)], sub: true },
+        { label: '对照：8 卡云租稳态月现金流', v: [pess.cloudCashFlowSteady, base.cloudCashFlowSteady, opt.cloudCashFlowSteady, curRes.cloudCashFlowSteady], section: true, colorSign: true }
+      ];
+
+      const tbody = document.getElementById('pnl-table-body');
+      tbody.innerHTML = lines.map(row => {
+        const trClass = row.section
+          ? 'bg-surface/75 font-semibold text-txt'
+          : (row.bold ? 'font-semibold text-slate-200' : 'text-muted');
+        const cells = row.v.map((val, idx) => {
+          const isCur = idx === 3;
+          let colorCls = isCur ? 'text-blue-200' : '';
+          if (row.colorSign) {
+            colorCls = val >= 0 ? 'text-gain' : 'text-loss';
+          } else if (row.neg && Math.round(val) < 0) {
+            colorCls = isCur ? 'text-rose-300' : 'text-rose-400/80';
+          }
+          const bgCls = isCur ? 'bg-accent/10 font-semibold' : '';
+          return `<td class="py-2 px-3 text-right num ${colorCls} ${bgCls}">${fmtRmb(val, row.colorSign)}</td>`;
+        }).join('');
+
+        return `
+          <tr class="${trClass} hover:bg-surface/40 transition">
+            <td class="py-2 pr-3 ${row.sub ? 'pl-3 text-muted' : ''}">${row.label}</td>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. INIT
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      syncControlsFromState();
+      renderAll();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
